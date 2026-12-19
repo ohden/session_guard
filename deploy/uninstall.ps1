@@ -1,10 +1,10 @@
-#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
     Remove the SessionGuard service.
 .DESCRIPTION
     Stops and deletes the service and removes <InstallDir>.
     <DataDir> (config, state, logs) is kept unless -RemoveData is given.
+    Asks for administrator rights with UAC if needed.
 #>
 param(
     [string]$InstallDir = "C:\Program Files\SessionGuard",
@@ -13,6 +13,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "elevate.ps1")
+if (-not (Test-Administrator)) { exit (Invoke-Elevated $PSCommandPath $PSBoundParameters) }
+
 $ServiceName = "SessionGuard"
 $Wrapper = Join-Path $InstallDir "SessionGuard.exe"
 

@@ -48,7 +48,7 @@ SessionGuard は、Windows 上で動作する Python 製のバックグラウン
 
 ### 1. サービスのインストール・更新
 
-**管理者権限の PowerShell** で実行します。
+PowerShell で実行します。管理者権限がない場合は UAC の確認画面が表示され、許可すると新しいウィンドウで続行します。
 
 ```powershell
 cd C:\wk\repos\SessionGuard
@@ -224,6 +224,7 @@ SessionGuard/
 ├── deploy/
 │   ├── install.ps1              インストール・更新
 │   ├── uninstall.ps1            アンインストール
+│   ├── elevate.ps1              管理者権限での再実行（UAC）
 │   ├── sessionguard_service.py  サービスの起動スクリプト
 │   └── SessionGuard.xml         WinSW の設定
 └── tests/

@@ -201,7 +201,8 @@ SessionGuard/
 │   ├── sessionguard_service.py
 │   ├── SessionGuard.xml
 │   ├── install.ps1
-│   └── uninstall.ps1
+│   ├── uninstall.ps1
+│   └── elevate.ps1
 ├── tests/
 │   ├── __init__.py
 │   ├── conftest.py
@@ -285,11 +286,12 @@ $env:SESSIONGUARD_DATA_DIR = "$env:TEMP\sessionguard-dev"
 python -m sessionguard debug
 ```
 
-### Windows サービスとしてインストール・更新（管理者権限の PowerShell）
+### Windows サービスとしてインストール・更新
 ```powershell
 cd C:\wk\repos\SessionGuard
 .\deploy\install.ps1
 ```
+- 管理者権限がない場合は UAC を表示し、同じ引数で新しいウィンドウの管理者権限の PowerShell から実行し直す（`elevate.ps1`。`uninstall.ps1` も同じ）
 - Python（`-Python` で指定したパス。既定は `C:\Program Files\Python315\python.exe`）がなければ、winget で Python 3.15 を全ユーザー向けにインストールする
 - サービスを止める前に `sessionguard` の wheel をビルドしておく（停止時間を短くするため）
 - WinSW を GitHub からダウンロードし、SHA-256 を確認して `C:\Program Files\SessionGuard\SessionGuard.exe` として配置する（同じものが配置済みならダウンロードしない。ハッシュが一致しなければ中止）
@@ -304,7 +306,7 @@ cd C:\wk\repos\SessionGuard
 - 「削除の準備中（marked for deletion）」で止まった場合は、サービス管理ツールやイベントビューアーを閉じてから再実行する
 - スクリプトは Windows PowerShell 5.1 でも文字化けしないよう ASCII のみで記述する
 
-### サービスのアンインストール（管理者権限の PowerShell）
+### サービスのアンインストール
 ```powershell
 .\deploy\uninstall.ps1              # 設定・状態・ログは残す
 .\deploy\uninstall.ps1 -RemoveData  # すべて削除

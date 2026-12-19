@@ -1,4 +1,3 @@
-#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
     Install or update the SessionGuard service (hosted by WinSW).
@@ -11,7 +10,7 @@
     - Copies the launcher script and the WinSW configuration to <InstallDir>
     - Creates <DataDir> (SYSTEM / Administrators only) and config.toml if missing
     - Registers (or re-registers) the service and starts it
-    Run from an elevated PowerShell:  .\deploy\install.ps1
+    Run:  .\deploy\install.ps1  (asks for administrator rights with UAC if needed)
 #>
 param(
     [string]$Python = "C:\Program Files\Python315\python.exe",
@@ -25,6 +24,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "elevate.ps1")
+if (-not (Test-Administrator)) { exit (Invoke-Elevated $PSCommandPath $PSBoundParameters) }
+
 $ProgressPreference = "SilentlyContinue"
 $ServiceName = "SessionGuard"
 $RepoDir = Split-Path -Parent $PSScriptRoot
