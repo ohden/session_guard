@@ -106,6 +106,9 @@ if ($depsUnchanged) {
     Invoke-Native $Python ($pipArgs + @($wheel))
     Set-Content -Path $marker -Value $fingerprint -Encoding ASCII
 }
+# pip --target moves files out of a private temp folder and keeps its permissions, so Users cannot
+# read them. Reset to the inherited permissions: the toast helper runs as the target user.
+Invoke-Native "icacls.exe" @($lib, "/reset", "/T", "/Q")
 Remove-Item -Recurse -Force $build
 Copy-Item (Join-Path $PSScriptRoot "sessionguard_service.py") $InstallDir -Force
 $xml = (Get-Content (Join-Path $PSScriptRoot "SessionGuard.xml") -Raw).Replace("__PYTHON__", $Python)

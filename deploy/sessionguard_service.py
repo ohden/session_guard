@@ -6,9 +6,25 @@ site.addsitedir は .pth を処理するため、pywin32 の DLL パス設定も
 
 import os
 import site
+import sys
+import traceback
 
 site.addsitedir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
-from sessionguard.service import main  # noqa: E402
 
-main()
+def write_notify_error() -> None:
+    """通知プロセスのエラーを残す。対象ユーザーの権限で動くため、サービスのログには書き込めない"""
+    log_dir = os.path.join(os.environ["LOCALAPPDATA"], "SessionGuard")
+    os.makedirs(log_dir, exist_ok=True)
+    with open(os.path.join(log_dir, "notify-error.log"), "w", encoding="utf-8") as f:
+        traceback.print_exc(file=f)
+
+
+try:
+    from sessionguard.service import main
+
+    main()
+except Exception:
+    if sys.argv[1:2] == ["notify"]:
+        write_notify_error()
+    raise

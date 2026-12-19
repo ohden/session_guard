@@ -3,7 +3,7 @@ from datetime import time
 import pytest
 
 from sessionguard.config import AppConfig, TimeWindow, UserConfig
-from sessionguard.guard import Guard
+from sessionguard.guard import LOGIN_SETTLE_SECONDS, Guard
 from sessionguard.state import StateStore
 from sessionguard.windows_session import Session
 
@@ -77,7 +77,7 @@ def test_usage_limit_with_pre_warning(fake_api, store):
     assert len(fake_api.messages) == 1
 
 
-def test_relogin_after_limit_gets_grace(fake_api, store):
+def test_relogin_after_limit_logs_off_without_warning(fake_api, store):
     guard, clock = make_guard(
         make_config([UserConfig("yuika", 1)], warning_minutes_before=0), fake_api, store, jst(2026, 12, 19, 10)
     )
@@ -90,12 +90,12 @@ def test_relogin_after_limit_gets_grace(fake_api, store):
 
     run_for(guard, clock, 300)
     login(fake_api, sid=2)
-    run_for(guard, clock, INTERVAL)
-    assert len(fake_api.messages) == 2
-    assert "60秒後" in fake_api.messages[1][1]
+    guard.check()
     assert fake_api.logoffs == [1]
-    run_for(guard, clock, 60)
+    clock.advance(LOGIN_SETTLE_SECONDS)
+    guard.check()
     assert fake_api.logoffs == [1, 2]
+    assert len(fake_api.messages) == 1
 
 
 def test_prohibited_window_with_pre_warning(fake_api, store):
@@ -120,11 +120,53 @@ def test_login_during_prohibited_window(fake_api, store):
     guard, clock = make_guard(make_config([user]), fake_api, store, jst(2026, 12, 19, 22))
     login(fake_api)
     guard.check()
-    assert "禁止時間帯" in fake_api.messages[0][1]
+    assert fake_api.logoffs == []  # サインイン処理が落ち着くまで待つ
+    assert guard.seconds_until_logout() == LOGIN_SETTLE_SECONDS
+    clock.advance(LOGIN_SETTLE_SECONDS)
+    guard.check()
+    assert fake_api.logoffs == [1]
+    assert fake_api.messages == []
+    assert guard.seconds_until_logout() is None  # 過ぎた予定で待ち時間を 0 にしない
+
+
+def test_violation_while_logged_in_gets_grace(fake_api, store):
+    guard, clock = make_guard(make_config([UserConfig("yuika")]), fake_api, store, jst(2026, 12, 19, 22))
+    login(fake_api)
+    guard.check()
+    user = UserConfig("yuika", 0, (TimeWindow(time(20), time(8)),))
+    guard._watcher.current = make_config([user])  # ログイン中の設定変更
+    run_for(guard, clock, 30)
+    assert "60秒後" in fake_api.messages[0][1]
     run_for(guard, clock, 30)
     assert fake_api.logoffs == []
     run_for(guard, clock, 30)
     assert fake_api.logoffs == [1]
+
+
+def test_time_before_login_is_not_counted(fake_api, store):
+    guard, clock = make_guard(make_config([UserConfig("yuika", 100)]), fake_api, store, jst(2026, 12, 19, 10))
+    guard.check()
+    clock.advance(25)
+    login(fake_api)
+    guard.check()
+    assert guard.usages["yuika"].accumulated_seconds == 0
+    clock.advance(10)
+    fake_api.sessions = []
+    guard.check()  # ログアウト直前までの時間は加算する
+    assert guard.usages["yuika"].accumulated_seconds == pytest.approx(10)
+
+
+def test_sessions_changed_only_for_target_users(fake_api, store):
+    guard, _ = make_guard(make_config([UserConfig("yuika")]), fake_api, store, jst(2026, 12, 19, 10))
+    guard.check()
+    login(fake_api, sid=1, user="taro")
+    assert not guard.sessions_changed()
+    login(fake_api, sid=2)
+    assert guard.sessions_changed()
+    guard.check()
+    assert not guard.sessions_changed()
+    fake_api.sessions[1] = Session(2, "yuika", "PC01", False)
+    assert guard.sessions_changed()
 
 
 def test_enable_logout_false_never_logs_off(fake_api, store):
@@ -145,6 +187,7 @@ def test_usage_counts_only_active_sessions(fake_api, store):
     assert guard.usages["yuika"].accumulated_seconds == 0
 
     fake_api.sessions = [Session(1, "yuika", "PC01", True)]
+    guard.check()
     run_for(guard, clock, 600)
     assert guard.usages["yuika"].accumulated_seconds == pytest.approx(600)
 
@@ -217,6 +260,7 @@ def test_multiple_users_tracked_independently(fake_api, store):
     guard.check()
     run_for(guard, clock, 300)
     fake_api.sessions = [Session(1, "yuika", "PC01", False), Session(2, "taro", "PC01", True)]
+    guard.check()
     run_for(guard, clock, 300)
 
     assert guard.usages["yuika"].accumulated_seconds == pytest.approx(300)

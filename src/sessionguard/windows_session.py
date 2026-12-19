@@ -111,7 +111,12 @@ class WindowsSessionApi:
     def _watch_exit(session_id: int, wait) -> None:
         code = wait()
         if code != 0:
-            logger.error("セッション %d の通知プロセスが異常終了しました（終了コード %s）", session_id, code)
+            logger.error(
+                "セッション %d の通知プロセスが異常終了しました（終了コード %s）。"
+                r"詳細は対象ユーザーの %%LOCALAPPDATA%%\SessionGuard\notify-error.log",
+                session_id,
+                code,
+            )
 
     def logoff(self, session_id: int) -> bool:
         try:

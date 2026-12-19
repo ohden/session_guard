@@ -14,6 +14,9 @@ from .windows_session import Session, SessionApi
 logger = logging.getLogger(__name__)
 
 MESSAGE_TITLE = "SessionGuard"
+# ログイン時点で条件を満たしている場合に、ログアウトを指示するまでの秒数。
+# サインイン処理の途中でログオフすると、起動中のユーザーサービスのタイムアウト（30秒）まで待たされるため
+LOGIN_SETTLE_SECONDS = 5
 
 
 @dataclass
@@ -21,6 +24,7 @@ class _Runtime:
     """永続化しない、ログイン中の一時的な状態"""
 
     present: bool = False
+    active: bool | None = None  # 前回チェック時に Active だったか（None = 起動後の初回）
     warned: set[Reason] = field(default_factory=set)
     logout_due: datetime | None = None
     logout_skipped_logged: bool = False
@@ -45,6 +49,7 @@ class Guard:
         self._clock = clock
         self.usages: dict[str, UserUsage] = store.load()
         self._runtime: dict[str, _Runtime] = {}
+        self._last_sessions: frozenset[Session] = frozenset()
 
     @property
     def config(self) -> AppConfig:
@@ -54,11 +59,26 @@ class Guard:
         config = self._watcher.reload_if_changed()
         now = self._clock()
         sessions = self._api.list_sessions()
+        self._last_sessions = self._target_sessions(config, sessions)
         for user in config.users:
             user_sessions = [s for s in sessions if user.matches(s.user_name, s.domain)]
             self._check_user(config, user, user_sessions, now)
         self._prune(config, now)
         self.save()
+
+    def sessions_changed(self) -> bool:
+        """前回のチェック以降に、対象ユーザーのログイン・ログアウト・切り替えがあったか"""
+        return self._target_sessions(self.config, self._api.list_sessions()) != self._last_sessions
+
+    def seconds_until_logout(self) -> float | None:
+        """最も近いログアウト予定までの秒数。これからの予定がなければ None"""
+        now = self._clock()
+        dues = [rt.logout_due for rt in self._runtime.values() if rt.logout_due and rt.logout_due > now]
+        return (min(dues) - now).total_seconds() if dues else None
+
+    @staticmethod
+    def _target_sessions(config: AppConfig, sessions: list[Session]) -> frozenset[Session]:
+        return frozenset(s for s in sessions if any(u.matches(s.user_name, s.domain) for u in config.users))
 
     def save(self) -> None:
         try:
@@ -71,6 +91,7 @@ class Guard:
         present = bool(sessions)
         active = any(s.active for s in sessions)
         usage = self._update_usage(config, user, rt, active, now)
+        logged_in = present and not rt.present
 
         if present != rt.present:
             if present:
@@ -109,7 +130,17 @@ class Guard:
 
         v = ev.violation
         if rt.logout_due is None:
-            if v.reason in rt.warned:
+            if logged_in:
+                # 警告は出さず、サインイン処理が落ち着くのを待ってログアウトする
+                rt.logout_due = now + timedelta(seconds=LOGIN_SETTLE_SECONDS)
+                logger.info(
+                    "ユーザー '%s' はログイン時点で条件を満たしています: %s（%s）、%d秒後にログアウト",
+                    user.user_name,
+                    v.reason.label,
+                    v.detail,
+                    LOGIN_SETTLE_SECONDS,
+                )
+            elif v.reason in rt.warned:
                 # 事前に警告済みなので、そのままログアウトする
                 rt.logout_due = now
             else:
@@ -128,8 +159,12 @@ class Guard:
         if usage is None:
             usage = self.usages[user.key] = UserUsage(today)
 
+        # 前回から今回までの間に使っていたかは、前回の状態で決まる（ログイン前の時間は加算しない）
+        was_active = active if rt.active is None else rt.active
+        rt.active = active
+
         delta = 0.0
-        if active and usage.last_check is not None:
+        if was_active and usage.last_check is not None:
             # スリープ復帰・サービス停止中・時刻変更など、間隔が異常な場合は加算しない
             delta = (now - usage.last_check).total_seconds()
             if not 0 <= delta <= config.check_interval_seconds * 2:

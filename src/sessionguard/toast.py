@@ -67,14 +67,10 @@ def register_app_id() -> None:
 
 
 def show_toast(title: str, message: str) -> None:
-    from winrt.windows.data.xml.dom import XmlDocument
-    from winrt.windows.ui.notifications import ToastNotification, ToastNotificationManager
+    from . import winrt_toast
 
     register_app_id()
-    doc = XmlDocument()
-    doc.load_xml(build_toast_xml(title, message))
-    notifier = ToastNotificationManager.create_toast_notifier(APP_ID)
-    notifier.show(ToastNotification(doc))
+    winrt_toast.show(APP_ID, build_toast_xml(title, message))
 
 
 def main(payload: str) -> int:

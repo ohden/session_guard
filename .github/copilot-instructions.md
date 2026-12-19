@@ -23,7 +23,7 @@ SessionGuard は Python 製の Windows サービスです。設定ファイル�
 #### 2a. 1日の利用時間上限
 - ユーザーごとに当日の累積利用時間を計測する
 - 計測対象はセッション状態が **Active** の時間のみ（切断中のセッションは加算しない）
-- 加算はチェックごとの経過時間（前回チェックからの差分）で行う。差分が `check_interval_seconds` の2倍を超える、または負の場合（スリープ復帰・サービス停止中・時刻変更など）は加算しない
+- 加算はチェックごとの経過時間（前回チェックからの差分）で行う。前回チェック時に Active だった場合のみ加算し、ログイン前の時間は含めない（サービス起動後の初回は現在の状態で判断する）。差分が `check_interval_seconds` の2倍を超える、または負の場合（スリープ復帰・サービス停止中・時刻変更など）は加算しない
 - 日本標準時（JST / UTC+9）の0時に累積時間をリセットする。0時をまたぐセッションは0時以降の分のみ翌日に加算する
 - 累積利用時間が上限以上になった場合、強制ログアウトを実行する
 - 強制ログアウト後に再ログインした場合、当日の累積時間はリセットせず引き続き加算する
@@ -52,13 +52,14 @@ SessionGuard は Python 製の Windows サービスです。設定ファイル�
   - 禁止時間帯: 禁止時間帯の開始 `warning_minutes_before` 分前になった時点
 - 警告は同じ理由について1回だけ表示する（チェックのたびに繰り返さない）。対象ユーザーのセッションがすべてなくなった時点で警告済みの記録を消す
 - 事前警告済みの理由でログアウト条件を満たした場合は、猶予なしでログアウトする
-- すでに条件を満たした状態でログインした場合（禁止時間帯中・上限超過後のログインなど）は、即時に警告を表示し、`grace_seconds` 秒後にログアウトする
+- ログインを検出した時点で条件を満たしている場合（禁止時間帯中・上限超過後のログインなど）は、警告なしで5秒後（`LOGIN_SETTLE_SECONDS`）にログアウトする。サインイン処理の途中でログオフすると、起動中のユーザーサービスのタイムアウトで約30秒待たされるため、少し待つ。サービス起動時にすでにログインしていた場合も同じ扱いとする
+- ログイン中に事前警告なしで条件を満たした場合（設定変更、`warning_minutes_before = 0` など）は、即時に警告を表示し、`grace_seconds` 秒後にログアウトする
 - メッセージにはログアウト理由（「禁止時間帯」「利用時間上限」）と、ログアウト予定時刻または残り時間を含める
 - トーストの仕組み:
   - サービスはセッション 0 で動くため、トーストを直接表示できない。サービスは対象ユーザーのセッションで補助プロセス（`notify` コマンド）を起動し、補助プロセスがトーストを表示して終了する
   - 起動は `WTSQueryUserToken` + `CreateProcessAsUser`（LocalSystem 権限が必要）。サービスと同じセッションの場合（コンソールでの debug 実行時）は通常のプロセス起動で行う
   - 補助プロセスにはタイトル・本文を Base64 化した JSON として1引数で渡す（改行や引用符を安全に渡すため）
-  - 補助プロセスの終了は別スレッドで待ち、異常終了した場合はエラーログを出す（サービスのループは止めない）
+  - 補助プロセスの終了は別スレッドで待ち、異常終了した場合はエラーログを出す（サービスのループは止めない）。エラーの内容は起動スクリプトが対象ユーザーの `%LOCALAPPDATA%\SessionGuard\notify-error.log` に書く
   - 通知の送信元名は「SessionGuard」（補助プロセスが HKCU の `Software\Classes\AppUserModelId\SessionGuard` に登録する）
   - トーストは `scenario="reminder"` と「閉じる」ボタンで、ユーザーが閉じるまで画面に残す
   - 集中モード（応答不可）が有効な場合は表示されないことがある。その場合でもログアウトは予定どおり行う
@@ -119,6 +120,7 @@ SessionGuard は Python 製の Windows サービスです。設定ファイル�
 
 7. **service.py**
    - `check_interval_seconds` ごとに `guard` のチェック処理を実行するループ（WinSW から起動される）
+   - 待機中は1秒ごとに対象ユーザーのセッションを確認し、変化（ログイン・ログアウト・切り替え）があればすぐにチェックする。ログアウト予定時刻になった場合も、間隔を待たずにチェックする
    - 停止要求の受け取り:
      - 名前付きイベント `SessionGuard-Stop`。WinSW が停止時に実行する `stop` コマンドがセットする（WinSW 標準の Ctrl+C 送信はコンソールに接続できず失敗する場合があるため使わない）
      - Ctrl+C / Ctrl+Break（コンソールでの `debug` 実行時）
@@ -127,10 +129,14 @@ SessionGuard は Python 製の Windows サービスです。設定ファイル�
    - サービスの登録・削除は `deploy\install.ps1` / `deploy\uninstall.ps1` で行う
 
 8. **toast.py**
-   - 補助プロセス側のトースト表示（`winrt` パッケージの `ToastNotificationManager`）
+   - 補助プロセス側のトースト表示（`winrt_toast.py` 経由で `ToastNotificationManager` を呼ぶ）
    - 補助プロセスのコマンドライン生成。自プロセスと同じ `python.exe`・同じ起動方法（`-I スクリプト` または `-m sessionguard`）で `notify` を実行する
 
-9. **__main__.py**
+9. **winrt_toast.py**
+   - WinRT のトースト API を `ctypes` で直接呼び出す
+   - PyPI の `winrt` パッケージは使わない（DLL に署名がなく、Smart App Control にブロックされるため）
+
+10. **__main__.py**
    - `python -m sessionguard` で `service.main()` を呼ぶ（開発時用）
 
 ### 起動スクリプト（`deploy/sessionguard_service.py`）
@@ -189,6 +195,7 @@ SessionGuard/
 │       ├── policy.py
 │       ├── guard.py
 │       ├── toast.py
+│       ├── winrt_toast.py
 │       └── service.py
 ├── deploy/
 │   ├── sessionguard_service.py
@@ -202,6 +209,7 @@ SessionGuard/
 │   ├── test_policy.py
 │   ├── test_state.py
 │   ├── test_guard.py
+│   ├── test_service.py
 │   └── test_toast.py
 └── .github/
     └── copilot-instructions.md
@@ -246,7 +254,7 @@ prohibited_time_windows = [
 ```
 
 ## 依存パッケージ
-- 実行時: `pywin32`（312 以上。3.15 用 wheel を確認済み）, `tzdata`, `winrt-Windows.UI.Notifications`, `winrt-Windows.Data.Xml.Dom`
+- 実行時: `pywin32`（312 以上。3.15 用 wheel を確認済み）, `tzdata`
 - 開発時: `pytest`
 
 ## ビルド・デプロイ
@@ -288,6 +296,7 @@ cd C:\wk\repos\SessionGuard
 - パッケージを `C:\Program Files\SessionGuard\lib` に入れる
   - 依存パッケージの指紋（Python のバージョン + `pyproject.toml` の `[project].dependencies`）を `lib\.sessionguard-deps` に記録する
   - 指紋が前回と同じなら `sessionguard` 本体だけを差し替える（数秒で終わる）。違う場合や `-Clean` 指定時は `lib` を作り直す（依存パッケージ約1800ファイルの書き込みに数分かかることがある）
+- `lib` のアクセス権を継承に戻す（`pip --target` は非公開の一時フォルダーの権限を引き継ぐため、そのままでは対象ユーザー権限の補助プロセスが読み込めない）
 - 起動スクリプトと `SessionGuard.xml` を配置する
 - `C:\ProgramData\SessionGuard` を作成してアクセス権を設定する。`config.toml` がなければ `config.example.toml` からコピーする（既存の設定は上書きしない）
 - サービスを登録して起動する。既存のサービスは削除してから登録し直す（WinSW 2.x には設定を反映し直す `refresh` コマンドがないため）

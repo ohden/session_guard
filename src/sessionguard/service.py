@@ -21,6 +21,8 @@ logger = logging.getLogger("sessionguard")
 
 # 停止要求用の名前付きイベント（セッション内の名前空間。サービスと stop コマンドはどちらもセッション 0）
 STOP_EVENT_NAME = "SessionGuard-Stop"
+# セッションの変化（ログインなど）を確認する間隔
+SESSION_POLL_SECONDS = 1.0
 LOG_FORMAT = "%(asctime)s [%(levelname)s] %(message)s"
 LOG_DATEFMT = "%Y-%m-%d %H:%M:%S"
 
@@ -58,6 +60,25 @@ def setup_logging(console: bool = False) -> None:
         root.addHandler(console_handler)
 
 
+def wait_next_check(guard: Guard, should_stop) -> bool:
+    """次のチェックまで待つ。対象ユーザーのセッションが変化するか、ログアウト予定時刻になったら
+    早めに切り上げる。停止要求があれば True"""
+    timeout = guard.config.check_interval_seconds
+    until_logout = guard.seconds_until_logout()
+    if until_logout is not None:
+        timeout = min(timeout, until_logout)
+    deadline = time.monotonic() + timeout
+    while (remaining := deadline - time.monotonic()) > 0:
+        if should_stop(min(remaining, SESSION_POLL_SECONDS)):
+            return True
+        try:
+            if guard.sessions_changed():
+                return False
+        except Exception as e:  # 定期チェック側でエラーログを出すため、ここでは繰り返し記録しない
+            logger.debug("セッションの変化を確認できません: %s", e)
+    return False
+
+
 def run(should_stop) -> None:
     """チェックループ。should_stop(timeout_seconds) が True を返したら終了する"""
     from . import __version__
@@ -70,7 +91,7 @@ def run(should_stop) -> None:
                 guard.check()
             except Exception:
                 logger.exception("チェック処理でエラーが発生しました")
-            if should_stop(guard.config.check_interval_seconds):
+            if wait_next_check(guard, should_stop):
                 break
     finally:
         guard.save()
