@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sessionguard"
-version = "2.0.0"
+version = "1.0.0"
 description = "Windows セッションを監視して強制ログアウトポリシーを適用するサービス"
 requires-python = ">=3.15"
 dependencies = [
