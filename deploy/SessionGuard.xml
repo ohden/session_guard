@@ -1,0 +1,34 @@
+<!--
+  WinSW configuration for SessionGuard.
+  install.ps1 copies this next to SessionGuard.exe (the renamed WinSW-x64.exe)
+  and replaces __PYTHON__ with the path to python.exe.
+-->
+<service>
+  <id>SessionGuard</id>
+  <name>SessionGuard</name>
+  <description>Enforces daily usage limits and prohibited time windows for configured users.</description>
+
+  <executable>__PYTHON__</executable>
+  <arguments>-I "%BASE%\sessionguard_service.py"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+
+  <!-- Stop: run "stop" (sets a named event; the service saves state and exits).
+       If the process is still running after stoptimeout, WinSW kills it. -->
+  <stopexecutable>__PYTHON__</stopexecutable>
+  <stoparguments>-I "%BASE%\sessionguard_service.py" stop</stoparguments>
+  <stoptimeout>20 sec</stoptimeout>
+
+  <startmode>Automatic</startmode>
+
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 day</resetfailure>
+
+  <!-- WinSW's own log and the process stdout/stderr (tracebacks on crash) -->
+  <logpath>%ProgramData%\SessionGuard\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>1024</sizeThreshold>
+    <keepFiles>3</keepFiles>
+  </log>
+</service>

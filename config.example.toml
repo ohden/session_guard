@@ -1,0 +1,37 @@
+# SessionGuard 設定ファイル
+# 配置先: C:\ProgramData\SessionGuard\config.toml
+# 保存すると次回のチェック時に反映されます（サービスの再起動は不要）
+
+# チェック間隔（秒、5～600）
+check_interval_seconds = 30
+
+# false にするとログアウトを実行しない（判定・警告・ログ出力は行う）
+enable_logout = true
+
+# ログアウトの何分前に警告を表示するか（0 = 事前警告なし）
+warning_minutes_before = 5
+
+# 条件を満たした状態でログインした場合、警告してから何秒後にログアウトするか（0～600）
+grace_seconds = 60
+
+# 対象ユーザー（ここに書いたユーザーだけが対象になる）
+# [[users]] 1つにつき1ユーザー。上限時間・禁止時間帯はユーザーごとに設定する
+#   user_name               : 'user' / 'DOMAIN\user' / 'user@domain' のいずれか
+#                             （バックスラッシュを含む場合はシングルクォートで囲むとエスケープ不要）
+#   max_daily_usage_minutes : 1日の利用時間の上限（分、0 以下 = 上限なし）
+#   prohibited_time_windows : 禁止時間帯（HH:MM、日をまたぐ指定も可）。不要なら [] または省略
+[[users]]
+user_name = "yuika"
+max_daily_usage_minutes = 60
+prohibited_time_windows = [
+    { start = "17:10", end = "18:00", memo = "夕方の使用禁止" },
+    { start = "20:00", end = "08:00", memo = "夜の使用禁止" },
+]
+
+# 2人目以降の例
+# [[users]]
+# user_name = 'PC01\taro'
+# max_daily_usage_minutes = 120
+# prohibited_time_windows = [
+#     { start = "22:00", end = "07:00", memo = "夜の使用禁止" },
+# ]
