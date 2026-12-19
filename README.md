@@ -88,8 +88,16 @@ Start-Service SessionGuard    # 起動
 
 ```powershell
 .\deploy\uninstall.ps1              # 設定・状態・ログは残す
-.\deploy\uninstall.ps1 -RemoveData  # すべて削除
+.\deploy\uninstall.ps1 -RemoveData  # 設定・状態・ログも削除
+.\deploy\uninstall.ps1 -purge       # 関連するものをすべて削除（確認あり）
 ```
+
+`-purge` は `-RemoveData` の内容に加えて、次のものを削除します。
+
+- 全ユーザーの `%LOCALAPPDATA%\SessionGuard`（通知のエラーログ）
+- Python 3.15（ほかのプログラムや `.venv` が使っている可能性があるため、個別に確認します）
+
+通知の送信元名などのレジストリ（各ユーザーの HKCU）は残りますが、動作に影響はありません。
 
 ## 設定
 

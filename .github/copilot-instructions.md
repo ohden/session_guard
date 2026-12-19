@@ -309,8 +309,13 @@ cd C:\wk\repos\SessionGuard
 ### サービスのアンインストール
 ```powershell
 .\deploy\uninstall.ps1              # 設定・状態・ログは残す
-.\deploy\uninstall.ps1 -RemoveData  # すべて削除
+.\deploy\uninstall.ps1 -RemoveData  # 設定・状態・ログも削除
+.\deploy\uninstall.ps1 -purge       # 関連するものをすべて削除（確認あり）
 ```
+- `-purge` は `-RemoveData` に加えて、全ユーザーの `%LOCALAPPDATA%\SessionGuard` と Python 3.15 を削除する
+  - 通知関連のレジストリ（HKCU）は削除しない。ログアウト中のユーザーの分はハイブの読み込みが必要になり、残っても影響がないため
+  - `%LOCALAPPDATA%\SessionGuard`: 対象ユーザーが書き換えられる場所なので、管理者権限で再帰削除せず、`notify-error.log` と空のフォルダーだけを削除する（リンクなら何もしない）
+  - Python は他の用途で使われている可能性があるため、個別に確認してから winget で削除する
 
 ## テスト方針
 - `policy.py` と `state.py` は Windows API に依存しないため、時刻を差し替えて単体テストする
